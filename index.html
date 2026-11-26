@@ -1498,11 +1498,36 @@ function azukeRecord(){
     const key = [new Date().toDateString(), n, b, w, JSON.stringify(lots)].join('|');
     if (localStorage.getItem('budomari_azuke_last') === key) return;          // 同じ日に同じ中身を2回残さない（コピーと送るの両方を押した時）
     const td = new Date();
-    subPost({ type:'add_record', record:{ ts: td.toISOString(), label: '預け連絡 ' + (td.getMonth()+1) + '/' + td.getDate() + ' ' + n + '頭', type: 'azuke',
-      heads: n, branch: b, wPrice: w, coef: JSON.stringify(lots), orderDate: td.toISOString().slice(0,10) } })
-      .then(function(d){ if (d && d.ok) localStorage.setItem('budomari_azuke_last', key); }).catch(function(){});
+    qPush({ type:'add_record', record:{ ts: td.toISOString(), label: '預け連絡 ' + (td.getMonth()+1) + '/' + td.getDate() + ' ' + n + '頭', type: 'azuke',
+      heads: n, branch: b, wPrice: w, coef: JSON.stringify(lots), orderDate: td.toISOString().slice(0,10) } });
+    localStorage.setItem('budomari_azuke_last', key);
   } catch (e) {}
 }
+// 記録は先にスマホの中へ置き、届くまで送り直す（電波が弱くて記録が消えていた・2026-11-26 賢さん）
+function qGet(){ try { return JSON.parse(localStorage.getItem('budomari_q') || '[]'); } catch (e) { return []; } }
+function qSet(q){ try { localStorage.setItem('budomari_q', JSON.stringify(q)); } catch (e) {} qShow(); }
+function qPush(body){ const q = qGet(); q.push(body); qSet(q); qFlush(); }
+let qBusy = false;
+function qFlush(){
+  if (qBusy) return; const q = qGet(); if (!q.length) { qShow(); return; }
+  qBusy = true;
+  subPost(q[0]).then(function(d){ qBusy = false; if (d && d.ok) { const r = qGet(); r.shift(); qSet(r); if (r.length) qFlush(); } else qShow(); })
+    .catch(function(){ qBusy = false; qShow(); });
+}
+function qShow(){
+  let el = document.getElementById('azuke-st');
+  const btn = document.getElementById('msg-sms');
+  if (!el && btn) { el = document.createElement('div'); el.id = 'azuke-st'; el.style.cssText = 'margin:6px 0 0;font-weight:bold;font-size:15px'; btn.parentNode.insertBefore(el, btn.nextSibling); }
+  if (!el) return;
+  const n = qGet().length;
+  if (n) { el.style.color = '#b45309'; el.textContent = '⏳ 記録待ち ' + n + '件（電波が戻ったら自動で送ります）'; }
+  else if (localStorage.getItem('budomari_azuke_last')) { el.style.color = '#1f6f3d'; el.textContent = '✅ 預け連絡を記録済み'; }
+  else el.textContent = '';
+}
+window.addEventListener('online', qFlush);
+document.addEventListener('visibilitychange', function(){ if (!document.hidden) qFlush(); });
+setInterval(qFlush, 60000);
+setTimeout(qFlush, 1500);
 // 枝重が空のまま送らない（11/12 賢さん：入れ忘れ防止）
 function edaOk(){ if (parseFloat(document.getElementById('branch').value) > 0) return true; return confirm('枝重（kg）が入っていません。このまま送りますか？'); }
 document.getElementById('msg-copy').addEventListener('click', function(){
